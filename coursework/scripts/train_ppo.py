@@ -1,26 +1,25 @@
-from pathlib import Path
-
-import gymnasium as gym
+"""Обучение чистого PPO на общей круговой траектории."""
 from stable_baselines3 import PPO
-from stable_baselines3.common.env_util import make_vec_env
-from gym_pybullet_drones.envs.HoverAviary import HoverAviary
 
-MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "ppo_drone_model"
+from config import DEFAULT_CONFIG, MODELS_DIR, ExperimentConfig
+from trajectory_env import TrajectoryAviary
 
-# 1. Создание среды, где обучается дрон
-env = HoverAviary(gui=True, record=False)
 
-# 2. Модель PPO
+MODEL_PATH = MODELS_DIR / "ppo_drone_model"
 
-model = PPO("MlpPolicy", env, verbose=1)
 
-print("Начинаем обучение...")
+def train(config: ExperimentConfig = DEFAULT_CONFIG):
+    env = TrajectoryAviary(config=config, gui=config.train_gui, record=False)
+    model = PPO("MlpPolicy", env, verbose=1, seed=config.seed)
+    print(f"PPO: начало обучения на {config.train_timesteps} шагов")
+    try:
+        model.learn(total_timesteps=config.train_timesteps)
+        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+        model.save(str(MODEL_PATH))
+    finally:
+        env.close()
+    print(f"PPO: модель сохранена в {MODEL_PATH.with_suffix('.zip')}")
 
-# 3. Обучение
-model.learn(total_timesteps=10000)
 
-# 4. Сохранение обученной модели
-MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-model.save(str(MODEL_PATH))
-print("Обучение завершено. Модель сохранена.")
-env.close()
+if __name__ == "__main__":
+    train()
