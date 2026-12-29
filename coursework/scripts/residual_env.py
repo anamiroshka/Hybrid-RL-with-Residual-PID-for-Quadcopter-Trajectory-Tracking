@@ -1,50 +1,77 @@
+"""Residual-обёртка: PPO обучает поправку к команде PID."""
+from __future__ import annotations
+
 import gymnasium as gym
 import numpy as np
-import pybullet as p
-from gym_pybullet_drones.envs.HoverAviary import HoverAviary
+
 from gym_pybullet_drones.control.DSLPIDControl import DSLPIDControl
 from gym_pybullet_drones.utils.enums import DroneModel
 
+from config import DEFAULT_CONFIG, ExperimentConfig
+from trajectory_env import TrajectoryAviary
+
+
 class ResidualPIDEnv(gym.Wrapper):
-    def __init__(self, gui=False):
-        env = HoverAviary(gui=gui)
+    """Общая траекторная среда с управлением ``PID + residual_scale * PPO``."""
+
+    def __init__(
+        self,
+        config: ExperimentConfig = DEFAULT_CONFIG,
+        gui: bool = False,
+        domain_randomization: bool = True,
+    ):
+        env = TrajectoryAviary(
+            config=config,
+            gui=gui,
+            record=False,
+            domain_randomization=domain_randomization,
+        )
         super().__init__(env)
-        
+        self.config = config
         self.pid = DSLPIDControl(drone_model=DroneModel.CF2X)
-        self.target_pos = np.array([0, 0, 1.0])
-        
-        # Поправки от -1 до 1
-        self.action_space = gym.spaces.Box(low=-1.0, high=1.0, shape=(4,), dtype=np.float32)
+        self.action_space = gym.spaces.Box(
+            low=-1.0, high=1.0, shape=(4,), dtype=np.float32
+        )
+        self.last_pid_rpm = np.zeros(4)
+        self.last_residual_rpm = np.zeros(4)
+        self.last_applied_rpm = np.zeros(4)
 
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
-        
-        # DOMAIN RANDOMIZATION (Масса +/- 20%)
-        client = self.env.getPyBulletClient()
-        drone_id = self.env.DRONE_IDS[0]
-        base_mass = 0.027
-        random_mass = base_mass * np.random.uniform(0.8, 1.2)
-        p.changeDynamics(drone_id, -1, mass=random_mass, physicsClientId=client)
-        
+        self.pid.reset()
+        self.last_pid_rpm.fill(0.0)
+        self.last_residual_rpm.fill(0.0)
+        self.last_applied_rpm.fill(0.0)
         return obs, info
 
     def step(self, action_rl):
         state = self.env._getDroneStateVector(0)
-        
-        # 1. Команда от PID
+        target_pos, target_vel = self.env.get_reference()
         action_pid, _, _ = self.pid.computeControlFromState(
             control_timestep=self.env.CTRL_TIMESTEP,
             state=state,
-            target_pos=self.target_pos
+            target_pos=target_pos,
+            target_vel=target_vel,
+            target_rpy=np.zeros(3),
         )
-        
-        # 2. Поправка от нейросети (усиление х50)
-        action_rl_scaled = np.array(action_rl).reshape(4) * 50.0
-        
-        # 3. Складываем и приводим к форме (1, 4)
-        final_action = (action_pid + action_rl_scaled).reshape(1, 4)
-        
-        # 4. Отправляем в симулятор
-        obs, reward, terminated, truncated, info = self.env.step(final_action)
-        
+
+        residual_rpm = np.asarray(action_rl, dtype=np.float64).reshape(4)
+        residual_rpm *= self.config.residual_scale_rpm
+        final_rpm = np.clip(action_pid + residual_rpm, 0.0, self.env.MAX_RPM)
+
+        self.last_pid_rpm = np.asarray(action_pid).copy()
+        self.last_residual_rpm = residual_rpm.copy()
+        self.last_applied_rpm = final_rpm.copy()
+
+        obs, reward, terminated, truncated, info = self.env.step(
+            self.env.rpm_to_action(final_rpm)
+        )
+        info = dict(info)
+        info.update(
+            {
+                "pid_rpm": self.last_pid_rpm.copy(),
+                "residual_rpm": self.last_residual_rpm.copy(),
+                "applied_rpm": self.last_applied_rpm.copy(),
+            }
+        )
         return obs, reward, terminated, truncated, info
