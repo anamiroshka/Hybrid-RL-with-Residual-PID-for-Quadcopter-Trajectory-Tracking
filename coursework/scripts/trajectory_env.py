@@ -22,11 +22,10 @@ def apply_mass_randomization(
     rng=None,
     mass_factor: float | None = None,
 ) -> float:
-    """Устанавливает массу дрона и возвращает её значение в килограммах.
+    """Устанавливает массу дрона и возвращает её значение в килограммах."""
 
-    При переданном ``mass_factor`` значение фиксируется явно — это удобно
-    для последующих zero-shot тестов вне обучающего диапазона.
-    """
+   
+    
     if rng is None:
         rng = np.random.default_rng(config.seed)
     if mass_factor is None:
@@ -42,12 +41,7 @@ def apply_mass_randomization(
 
 
 class TrajectoryAviary(BaseRLAviary):
-    """Один дрон отслеживает круг; действие — нормированная команда RPM.
-
-    Наблюдение (21 компонента): положение, углы Эйлера, линейная и угловая
-    скорости (12), ошибка положения (3), целевое положение (3) и целевая
-    скорость (3). Масса случайно выбирается один раз в начале эпизода.
-    """
+    """Один дрон отслеживает круг; действие — нормированная команда RPM. """
 
     def __init__(
         self,
@@ -102,12 +96,13 @@ class TrajectoryAviary(BaseRLAviary):
         return self._computeObs(), self._computeInfo()
 
     def step(self, action):
-        # BaseAviary вычисляет результат до увеличения step_counter. Пересчёт
-        # ниже синхронизирует наблюдение, награду и цель с новым моментом.
+      
         super().step(action)
         obs = self._computeObs()
         reward = self._computeReward()
         terminated = self._computeTerminated()
+        if terminated:
+            reward -= self.config.crash_penalty
         truncated = self._computeTruncated()
         info = self._computeInfo()
         return obs, reward, terminated, truncated, info
@@ -134,9 +129,10 @@ class TrajectoryAviary(BaseRLAviary):
         velocity_error = self.TARGET_VEL - state[10:13]
         tilt = np.linalg.norm(state[7:9])
         return float(
-            np.exp(-2.0 * np.dot(position_error, position_error))
-            - 0.05 * np.dot(velocity_error, velocity_error)
-            - 0.05 * tilt**2
+            self.config.reward_alive_bonus
+            + np.exp(-self.config.reward_position_exp_scale * np.dot(position_error, position_error))
+            - self.config.reward_velocity_weight * np.dot(velocity_error, velocity_error)
+            - self.config.reward_tilt_weight * tilt**2
         )
 
     def _computeTerminated(self):
