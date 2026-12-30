@@ -1,4 +1,4 @@
-"""Единые параметры экспериментов курсовой работы."""
+"""Параметры экспериментов курсовой работы."""
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +15,9 @@ class ExperimentConfig:
     """Параметры, общие для PID, PPO и Residual PID + PPO."""
 
     base_mass_kg: float = 0.027
-    initial_height_m: float = 0.1
+    initial_x_m: float = 0.0
+    initial_y_m: float = 0.5
+    initial_height_m: float = 1.0
     trajectory_height_m: float = 1.0
     trajectory_radius_m: float = 0.5
     trajectory_period_sec: float = 10.0
@@ -28,18 +30,45 @@ class ExperimentConfig:
     mass_factor_max: float = 1.2
     seed: int = 42
 
-    residual_scale_rpm: float = 50.0
-    train_timesteps: int = 10_000
-    playback_steps: int = 1_500
+    residual_scale_rpm: float = 500.0
+    train_timesteps: int = 500_000
+    residual_train_timesteps: int = 50_000
+    playback_steps: int = 480
     train_gui: bool = False
     play_gui: bool = True
 
     max_position_error_m: float = 3.0
     max_tilt_rad: float = 0.8
 
+    ppo_learning_rate: float = 1e-4
+    ppo_n_steps: int = 4_096
+    ppo_batch_size: int = 256
+    ppo_gamma: float = 0.999
+    ppo_gae_lambda: float = 0.95
+    ppo_clip_range: float = 0.2
+    ppo_log_std_init: float = -1.0
+    ppo_net_arch: tuple[int, ...] = (128, 128)
+    ppo_use_sde: bool = True
+    ppo_sde_sample_freq: int = 4
+
+    residual_ppo_learning_rate: float = 3e-4
+    residual_ppo_n_steps: int = 2_048
+    residual_ppo_batch_size: int = 64
+    residual_ppo_gamma: float = 0.99
+    residual_ppo_log_std_init: float = -1.5
+
+    reward_alive_bonus: float = 0.2
+    reward_position_exp_scale: float = 2.0
+    reward_velocity_weight: float = 0.05
+    reward_tilt_weight: float = 0.05
+    crash_penalty: float = 5.0
+
     @property
     def initial_xyzs(self) -> np.ndarray:
-        return np.array([[0.0, 0.0, self.initial_height_m]], dtype=np.float64)
+        return np.array(
+            [[self.initial_x_m, self.initial_y_m, self.initial_height_m]],
+            dtype=np.float64,
+        )
 
     @property
     def initial_rpys(self) -> np.ndarray:
