@@ -1,0 +1,3 @@
+variant,training_seed,in_range_rmse_m,model_path
+Hybrid_DR,43,0.029492621540331797,coursework\models\residual_ppo_model.zip
+PPO_DR,42,0.8666252999637363,coursework\models\ppo_drone_model.zip
